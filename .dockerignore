@@ -1,0 +1,7 @@
+.venv
+.git
+**/node_modules
+**/dist
+**/__pycache__
+*.mp4
+*.pt

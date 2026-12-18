@@ -1,0 +1,61 @@
+# Everything in Docker:  docker compose up -d --build
+# (MediaMTX + PostgreSQL + vision pipeline + API + React dashboard)
+x-db-env: &db-env
+  DB_DSN: "host=postgres port=5432 dbname=vehicles user=vision password=vision"
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: va_mediamtx
+    ports:
+      - "8554:8554"   # RTSP
+      - "8888:8888"   # HLS  (http://localhost:8888/live)
+      - "8889:8889"   # WebRTC
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    container_name: va_postgres
+    environment:
+      POSTGRES_USER: vision
+      POSTGRES_PASSWORD: vision
+      POSTGRES_DB: vehicles
+    ports:
+      - "5433:5432"   # host port 5433 so it never clashes with a local PostgreSQL on 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+
+  pipeline:
+    build: .
+    container_name: va_pipeline
+    command: python pipeline/vehicle_pipeline.py --source rtsp://mediamtx:8554/live
+    environment: *db-env
+    ports:
+      - "5001:5001"   # annotated live view  http://localhost:5001/stream
+    depends_on: [mediamtx, postgres]
+    restart: unless-stopped
+
+  api:
+    build: .
+    container_name: va_api
+    command: python api/server.py
+    environment: *db-env
+    ports:
+      - "5000:5000"
+    depends_on: [postgres]
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: va_frontend
+    environment:
+      API_URL: http://api:5000
+    ports:
+      - "5173:5173"   # dashboard  http://localhost:5173
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
